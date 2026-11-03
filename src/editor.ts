@@ -14,6 +14,9 @@ const LABELS: Record<string, string> = {
   current_sensor: 'Sensore temperatura attuale (opzionale)',
   bar_min: 'Barra: minimo °',
   bar_max: 'Barra: massimo °',
+  show_graph: 'Grafico storico sotto le righe',
+  graph_hours: 'Periodo del grafico (ore)',
+  graph: 'Grafico storico',
   add: 'Aggiungi termostato',
 };
 
@@ -26,6 +29,14 @@ const GLOBAL_SCHEMA = [
       { name: 'show_mode_button', selector: { boolean: {} } },
       { name: 'show_setpoint_buttons', selector: { boolean: {} } },
       { name: 'compact', selector: { boolean: {} } },
+    ],
+  },
+  {
+    type: 'grid',
+    name: '',
+    schema: [
+      { name: 'show_graph', selector: { boolean: {} } },
+      { name: 'graph_hours', selector: { number: { min: 1, max: 336, step: 1, mode: 'box', unit_of_measurement: 'h' } } },
     ],
   },
 ];
@@ -49,6 +60,7 @@ const ENTITY_SCHEMA = [
       { name: 'bar_max', selector: { number: { mode: 'box', step: 0.5 } } },
     ],
   },
+  { name: 'graph', selector: { boolean: {} } },
 ];
 
 const ADD_SCHEMA = [{ name: 'add', selector: { entity: { domain: 'climate' } } }];
@@ -88,12 +100,16 @@ export class CompactThermostatCardEditor extends LitElement {
     if (next.show_mode_button !== false) delete next.show_mode_button;
     if (next.show_setpoint_buttons !== false) delete next.show_setpoint_buttons;
     if (!next.compact) delete next.compact;
+    if (next.show_graph !== false) delete next.show_graph;
+    if (!next.graph_hours || Number(next.graph_hours) === 24) delete next.graph_hours;
     this._emit(next);
   }
 
   private _entityChanged(index: number, ev: CustomEvent) {
     const entities = [...this._config!.entities];
-    entities[index] = clean(ev.detail.value as EntityConfig);
+    const value = clean(ev.detail.value as EntityConfig);
+    if (value.graph !== false) delete value.graph;
+    entities[index] = value;
     this._emit({ ...this._config!, entities });
   }
 
@@ -128,6 +144,8 @@ export class CompactThermostatCardEditor extends LitElement {
       show_mode_button: c.show_mode_button !== false,
       show_setpoint_buttons: c.show_setpoint_buttons !== false,
       compact: !!c.compact,
+      show_graph: c.show_graph !== false,
+      graph_hours: c.graph_hours ?? 24,
     };
     return html`
       <ha-form
@@ -166,7 +184,7 @@ export class CompactThermostatCardEditor extends LitElement {
                 ? html`<div class="body">
                     <ha-form
                       .hass=${this.hass}
-                      .data=${e}
+                      .data=${{ ...e, graph: e.graph !== false }}
                       .schema=${ENTITY_SCHEMA}
                       .computeLabel=${this._label}
                       @value-changed=${(ev: CustomEvent) => this._entityChanged(i, ev)}

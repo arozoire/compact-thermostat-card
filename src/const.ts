@@ -2,6 +2,11 @@ export const CARD_TYPE = 'compact-thermostat-card';
 export const EDITOR_TYPE = 'compact-thermostat-card-editor';
 
 export const DEBOUNCE_MS = 1500;
+export const HISTORY_REFRESH_MS = 5 * 60 * 1000;
+export const DEFAULT_GRAPH_HOURS = 24;
+export const GRAPH_HEIGHT = 60;
+export const GRAPH_HEIGHT_COMPACT = 44;
+export const GRAPH_BLOCK = 96;
 export const PENDING_TIMEOUT_MS = 10000;
 
 export const ROW_HEIGHT = 92;

@@ -102,6 +102,64 @@ function action(s) {
 }
 
 let hass;
+
+const PROFILE = {
+  'climate.riscaldamento_pavimento': { kind: 'heat', sched: h => (h >= 6 && h < 22 ? 21 : 18.5), start: 18.2, rate: 0.07 },
+  'climate.ac_19621004': { kind: 'cool', sched: h => (h >= 13 && h < 23 ? 24 : 27), start: 27.5, rate: 0.1 },
+  'climate.bioclimatica': { kind: 'off', sched: () => 23, start: 22.4, rate: 0 },
+  'climate.ma_piece': { kind: 'heat', sched: h => (h >= 7 && h < 21 ? 19.5 : 17), start: 18, rate: 0.05 },
+  'climate.studio': { kind: 'heat_cool', sched: () => 0, start: 22, rate: 0.06 },
+  'climate.altherma_leaving_water_temperature': { kind: 'noaction', sched: h => (h >= 5 && h < 21 ? 30 : 27), start: 33, rate: 0.08 },
+  'sensor.temp_soggiorno': { kind: 'sensor', of: 'climate.ac_19621004' },
+};
+
+function fakeHistory(ids, startIso, endIso) {
+  const start = Date.parse(startIso), end = Date.parse(endIso);
+  const out = {};
+  const sims = {};
+  for (const id of ids) {
+    const p = PROFILE[id];
+    if (!p || p.kind === 'sensor') continue;
+    const base = S[id];
+    let temp = p.start, on = false;
+    const list = [];
+    for (let t = start; t <= end; t += 300000) {
+      const h = new Date(t).getHours();
+      const sp = p.sched(h);
+      let action = 'idle';
+      if (p.kind === 'heat') {
+        if (temp < sp - 0.3) on = true;
+        if (temp > sp + 0.2) on = false;
+        temp += on ? p.rate * 1.2 : -0.035;
+        action = on ? 'heating' : 'idle';
+      } else if (p.kind === 'cool') {
+        if (temp > sp + 0.5) on = true;
+        if (temp < sp - 0.3) on = false;
+        temp += on ? -p.rate : 0.05;
+        action = on ? 'cooling' : 'idle';
+      } else if (p.kind === 'heat_cool') {
+        temp += Math.sin(t / 3.6e6) * 0.04;
+      } else if (p.kind === 'noaction') {
+        temp += (sp + 5 - temp) * 0.05 + Math.sin(t / 2.1e6) * 0.12;
+      } else {
+        temp += Math.sin(t / 5e6) * 0.02;
+      }
+      const a = { ...base.attributes, current_temperature: Math.round(temp * 10) / 10 };
+      if (p.kind === 'noaction') { a.temperature = sp; delete a.hvac_action; }
+      else if (p.kind !== 'heat_cool' && p.kind !== 'off') { a.temperature = sp; a.hvac_action = action; }
+      list.push({ s: base.state, a, lu: t / 1000 });
+    }
+    sims[id] = list;
+    out[id] = list;
+  }
+  for (const id of ids) {
+    const p = PROFILE[id];
+    if (p?.kind !== 'sensor') continue;
+    const src = sims[p.of] ?? fakeHistory([p.of], startIso, endIso)[p.of];
+    out[id] = src.map(e => ({ s: String(Math.round((e.a.current_temperature + 0.4) * 10) / 10), lu: e.lu }));
+  }
+  return out;
+}
 function publish() {
   hass = {
     states: Object.fromEntries(Object.entries(S).map(([k, v]) => [k, { ...v, attributes: { ...v.attributes } }])),
@@ -110,6 +168,11 @@ function publish() {
     config: { unit_system: { temperature: '°C' } },
     formatEntityState: (st, s) => s ?? st.state,
     formatEntityAttributeValue: (st, attr, v) => String(v ?? st.attributes[attr]),
+    callWS(msg) {
+      if (msg.type !== 'history/history_during_period') return Promise.reject(new Error('unsupported'));
+      log(`callWS history ${msg.entity_ids.length} entità`);
+      return new Promise(r => setTimeout(() => r(fakeHistory(msg.entity_ids, msg.start_time, msg.end_time)), 300));
+    },
     callService(domain, service, data) {
       log(`${domain}.${service} ${JSON.stringify(data)}`);
       setTimeout(() => {
@@ -136,11 +199,11 @@ const CONFIGS = [
     { entity: 'climate.ac_19621004', name: 'Soggiorno AC', icon: 'mdi:air-conditioner', current_sensor: 'sensor.temp_soggiorno' },
     { entity: 'climate.bioclimatica', icon: 'mdi:air-conditioner' },
   ] },
-  { type: 'custom:compact-thermostat-card', title: 'Altri', entities: [
+  { type: 'custom:compact-thermostat-card', title: 'Altri', graph_hours: 12, entities: [
     { entity: 'climate.ma_piece' },
     { entity: 'climate.studio', name: 'Studio (heat_cool)' },
     { entity: 'climate.altherma_leaving_water_temperature', icon: 'mdi:heat-pump' },
-    { entity: 'climate.cantina', icon: 'mdi:radiator' },
+    { entity: 'climate.cantina', icon: 'mdi:radiator', graph: false },
   ] },
   { type: 'custom:compact-thermostat-card', compact: true, show_mode_button: false, entities: [
     { entity: 'climate.riscaldamento_pavimento', name: 'Pavimento', icon: 'mdi:heating-coil' },

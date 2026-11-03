@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="it" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thermostat Graph Mockup</title>
+<style>
+:root, [data-theme="light"] {
+  --page-bg: #e6e9ef; --card: #eff1f5; --text: #4c4f69; --text2: #6c6f85; --dis: #9ca0b0; --div: #ccd0da; --primary: #8839ef;
+  --heat: #fe640b; --cool: #1e66f5; --warn: #df8e1d;
+}
+[data-theme="dark"] {
+  --page-bg: #11111b; --card: #1e1e2e; --text: #cdd6f4; --text2: #a6adc8; --dis: #6c7086; --div: #313244; --primary: #cba6f7;
+  --heat: #fab387; --cool: #89b4fa; --warn: #f9e2af;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--page-bg); color: var(--text); font-family: Roboto, "Segoe UI", system-ui, sans-serif; }
+.top { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 14px; font-size: 13px; color: var(--text2); }
+.top h1 { font-size: 17px; font-weight: 500; margin: 0 auto 0 0; color: var(--text); }
+.top button { font: inherit; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--div); background: none; color: inherit; cursor: pointer; }
+.wrap { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.card { width: min(500px, 100%); background: var(--card); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 2px; }
+.head h2 { margin: 0; font-size: 16px; font-weight: 500; }
+.chips { display: flex; gap: 2px; background: color-mix(in srgb, var(--text) 7%, transparent); border-radius: 999px; padding: 2px; }
+.chips button { border: 0; background: none; color: var(--text2); font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 999px; cursor: pointer; }
+.chips button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.row { padding: 12px 12px 10px; display: grid; grid-template-columns: 40px minmax(0,1fr) auto auto 36px; grid-template-areas: "icon info cur sp mode" "scale scale scale scale scale" "graph graph graph graph graph"; column-gap: 10px; row-gap: 4px; align-items: center; }
+.row + .row { border-top: 1px solid var(--div); }
+.badge { grid-area: icon; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); font-size: 18px; }
+.info { grid-area: info; min-width: 0; }
+.name { font-size: 15px; font-weight: 500; }
+.status { font-size: 12.5px; color: var(--text2); }
+.cur { grid-area: cur; font-size: 26px; letter-spacing: -.5px; white-space: nowrap; }
+.cur sup { font-size: 13px; color: var(--text2); }
+.delta { font-size: 12px; font-weight: 500; padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: 5px; letter-spacing: 0; color: color-mix(in srgb, var(--warn) 65%, var(--text)); background: color-mix(in srgb, var(--warn) 18%, transparent); }
+.sp { grid-area: sp; display: flex; align-items: center; gap: 2px; }
+.sp span.b { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--text) 9%, transparent); font-size: 18px; }
+.sp .v { min-width: 48px; text-align: center; font-size: 17px; font-weight: 500; color: var(--c); }
+.mode { grid-area: mode; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
+.scale { grid-area: scale; display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text2); }
+.bar { position: relative; flex: 1; height: 24px; }
+.bar .tr { position: absolute; left: 0; right: 0; top: 9px; height: 6px; border-radius: 3px; background: var(--c); opacity: .22; }
+.bar .f { position: absolute; top: 9px; height: 6px; border-radius: 3px; background: var(--c); }
+.bar .o { position: absolute; top: 9px; height: 6px; border-radius: 3px; background: repeating-linear-gradient(135deg, var(--c) 0 3px, transparent 3px 6px); }
+.bar .t { position: absolute; top: 12px; width: 18px; height: 18px; border-radius: 50%; background: var(--c); transform: translate(-50%,-50%); box-shadow: 0 0 0 3px var(--card); }
+.bar .n { position: absolute; top: 12px; width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--text); background: var(--card); transform: translate(-50%,-50%); box-shadow: 0 0 0 2px var(--card); }
+.bar .n.w { border-color: var(--warn); }
+.graph { grid-area: graph; position: relative; margin-top: 6px; touch-action: pan-y; }
+.graph svg { display: block; width: 100%; height: 86px; overflow: visible; }
+.tip { position: absolute; top: -4px; transform: translateX(-50%); background: var(--card); border: 1px solid var(--div); border-radius: 8px; padding: 3px 8px; font-size: 11.5px; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+.tip b { font-weight: 500; }
+.legend { display: flex; gap: 14px; font-size: 11px; color: var(--text2); margin-top: 2px; }
+.legend i { display: inline-block; width: 14px; height: 0; vertical-align: middle; margin-right: 4px; }
+aside { flex: 1 1 300px; font-size: 14px; line-height: 1.5; }
+aside section { background: var(--card); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+aside h3 { font-size: 15px; font-weight: 500; margin: 0 0 6px; }
+aside ul, aside ol { margin: 0; padding-left: 20px; }
+aside li + li { margin-top: 6px; }
+aside code { font-size: 12.5px; color: var(--primary); }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>compact-thermostat-card · mockup grafico</h1>
+  <button id="theme">Tema chiaro/scuro</button>
+</div>
+<div class="wrap">
+  <div class="card">
+    <div class="head"><h2>Riscaldamento</h2><div class="chips" id="chips"></div></div>
+    <div id="rows"></div>
+  </div>
+  <aside>
+    <section>
+      <h3>Cosa mostra il grafico</h3>
+      <ul>
+        <li>Sotto ogni riga, le ultime N ore: <b>linea piena</b> = temperatura attuale, <b>linea a gradini tratteggiata</b> nel colore della riga = setpoint.</li>
+        <li><b>Fasce colorate</b> di sfondo = quando l'impianto stava lavorando (<code>hvac_action</code> = scalda / raffresca). Se l'entità non ha <code>hvac_action</code> (Altherma), niente fasce.</li>
+        <li>Passa il dito o il mouse sul grafico: linea verticale con ora, temperatura e setpoint in quel momento.</li>
+        <li>A destra min e max del periodo; in basso alcune ore di riferimento.</li>
+        <li>Le pastiglie <b>6h · 12h · 24h</b> nel titolo cambiano il periodo al volo (provale).</li>
+      </ul>
+    </section>
+    <section>
+      <h3>Configurazione proposta</h3>
+<pre style="margin:0;font-size:12.5px;white-space:pre-wrap"><code>type: custom:compact-thermostat-card
+graph:
+  hours: 24             # periodo iniziale
+  options: [6, 12, 24]  # pastiglie (vuoto = niente pastiglie)
+entities:
+  - entity: climate.riscaldamento_pavimento
+  - entity: climate.ac_19621004
+    graph: false        # niente grafico per questa riga</code></pre>
+    </section>
+    <section>
+      <h3>Da decidere</h3>
+      <ol>
+        <li>Grafico <b>sotto ogni riga</b> (come qui) o <b>uno solo</b> in fondo alla card con tutte le temperature?</li>
+        <li>Le <b>fasce</b> di funzionamento ti piacciono o le tolgo?</li>
+        <li>Pastiglie nel titolo per cambiare periodo, o basta il valore fisso in YAML?</li>
+      </ol>
+    </section>
+  </aside>
+</div>
+
+<script>
+const HOURS = [6, 12, 24];
+let hours = 24;
+const now = new Date(); now.setMinutes(Math.floor(now.getMinutes() / 5) * 5, 0, 0);
+
+const ENT = [
+  { name: 'Pavimento', status: '🔥 Scalda · Comfort', c: '--heat', cur: 19.4, t: 21, bmin: 15, bmax: 28, kind: 'heat', step: 0.5,
+    sched: h => (h >= 6 && h < 22 ? 21 : 18.5), base: 18.2, inertia: 0.06 },
+  { name: 'Soggiorno AC', status: '❄ Raffresca', c: '--cool', cur: 25.8, t: 24, bmin: 17, bmax: 30, kind: 'cool', step: 1,
+    sched: h => (h >= 13 && h < 23 ? 24 : 27), base: 27.5, inertia: 0.1 },
+  { name: 'Altherma', status: '🔥 Riscaldamento', c: '--heat', cur: 35, t: 30, bmin: 25, bmax: 55, kind: 'noaction', step: 1, over: 5,
+    sched: h => (h >= 5 && h < 21 ? 30 : 27), base: 33, inertia: 0.08 },
+];
+
+function series(e) {
+  const pts = [];
+  const n = hours * 12;
+  let temp = e.base, on = false;
+  for (let i = n; i >= 0; i--) {
+    const t = new Date(now - i * 300000);
+    const h = t.getHours() + t.getMinutes() / 60;
+    const sp = e.sched(Math.floor(h));
+    let working = false;
+    if (e.kind === 'heat') { if (temp < sp - 0.3) on = true; if (temp > sp + 0.2) on = false; working = on; temp += on ? e.inertia * 1.2 : -0.035; }
+    else if (e.kind === 'cool') { if (temp > sp + 0.5) on = true; if (temp < sp - 0.3) on = false; working = on; temp += on ? -e.inertia : 0.05; }
+    else { temp += (sp + 5 - temp) * 0.05 + Math.sin(i / 7) * 0.15; }
+    pts.push({ t, temp, sp, working });
+  }
+  return pts;
+}
+
+const fmt = (v, d = 1) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
+const hhmm = d => d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+
+function graph(e, pts) {
+  const W = 470, H = 70, R = 30;
+  const vals = pts.flatMap(p => [p.temp, p.sp]);
+  let lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5);
+  const x = i => (i / (pts.length - 1)) * (W - R);
+  const y = v => H - ((v - lo) / (hi - lo)) * H;
+  let bands = '';
+  if (e.kind !== 'noaction') {
+    let start = -1;
+    pts.forEach((p, i) => {
+      if (p.working && start < 0) start = i;
+      if ((!p.working || i === pts.length - 1) && start >= 0) {
+        bands += `<rect x="${x(start)}" y="0" width="${Math.max(1, x(i) - x(start))}" height="${H}" fill="var(${e.c})" opacity=".13"/>`;
+        start = -1;
+      }
+    });
+  }
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.temp).toFixed(1)}`).join('');
+  let step = `M0 ${y(pts[0].sp).toFixed(1)}`;
+  pts.forEach((p, i) => { if (i) step += `H${x(i).toFixed(1)}V${y(p.sp).toFixed(1)}`; });
+  const ticks = [];
+  for (let k = 0; k <= 3; k++) {
+    const i = Math.round((k / 3) * (pts.length - 1));
+    ticks.push(`<text x="${x(i)}" y="${H + 14}" font-size="10" fill="var(--text2)" text-anchor="${k === 0 ? 'start' : k === 3 ? 'end' : 'middle'}">${k === 3 ? 'ora' : hhmm(pts[i].t)}</text>`);
+  }
+  return `<svg viewBox="0 0 ${W} ${H + 16}" preserveAspectRatio="none">
+    ${bands}
+    <line x1="0" x2="${W - R}" y1="${y(hi)}" y2="${y(hi)}" stroke="var(--div)" stroke-width="1"/>
+    <line x1="0" x2="${W - R}" y1="${y(lo)}" y2="${y(lo)}" stroke="var(--div)" stroke-width="1"/>
+    <path d="${step}" fill="none" stroke="var(${e.c})" stroke-width="1.6" stroke-dasharray="4 3"/>
+    <path d="${line}" fill="none" stroke="var(--text)" stroke-width="1.8" stroke-linejoin="round"/>
+    <text x="${W - R + 6}" y="${y(hi) + 4}" font-size="10" fill="var(--text2)">${hi}°</text>
+    <text x="${W - R + 6}" y="${y(lo)}" font-size="10" fill="var(--text2)">${lo}°</text>
+    ${ticks.join('')}
+    <line class="cursor" x1="0" x2="0" y1="0" y2="${H}" stroke="var(--text2)" stroke-width="1" visibility="hidden"/>
+  </svg>`;
+}
+
+function row(e) {
+  const pts = series(e);
+  e.cur = Math.round(pts[pts.length - 1].temp * 10) / 10;
+  if (e.over) { e.t = pts[pts.length - 1].sp; e.over = Math.round((e.cur - e.t) * 10) / 10; }
+  const pct = v => ((v - e.bmin) / (e.bmax - e.bmin)) * 100;
+  const l = Math.min(pct(e.t), pct(e.cur)), w = Math.abs(pct(e.t) - pct(e.cur));
+  const icon = e.c === '--cool' ? '❄' : '🔥';
+  const el = document.createElement('div');
+  el.className = 'row';
+  el.style.setProperty('--c', `var(${e.c})`);
+  el.innerHTML = `
+    <div class="badge">${icon}</div>
+    <div class="info"><div class="name">${e.name}</div><div class="status">${e.status}</div></div>
+    <div class="cur">${fmt(e.cur)}<sup>°C</sup>${e.over ? `<span class="delta">+${fmt(e.over)}°</span>` : ''}</div>
+    <div class="sp"><span class="b">−</span><span class="v">${fmt(e.t, e.step < 1 ? 1 : 0)}°</span><span class="b">+</span></div>
+    <div class="mode">${icon}</div>
+    <div class="scale"><span>${e.bmin}°</span><div class="bar"><div class="tr"></div><div class="${e.over ? 'o' : 'f'}" style="left:${l}%;width:${w}%"></div><div class="t" style="left:${pct(e.t)}%"></div><div class="n${e.over ? ' w' : ''}" style="left:${pct(e.cur)}%"></div></div><span>${e.bmax}°</span></div>
+    <div class="graph">${graph(e, pts)}<div class="legend"><span><i style="border-top:2px solid var(--text)"></i>Temperatura</span><span><i style="border-top:2px dashed var(${e.c})"></i>Setpoint</span>${e.kind !== 'noaction' ? `<span><i style="height:8px;background:var(${e.c});opacity:.25"></i>In funzione</span>` : ''}</div></div>`;
+  const g = el.querySelector('.graph'), svg = g.querySelector('svg'), cur = svg.querySelector('.cursor');
+  let tip;
+  const move = ev => {
+    const r = svg.getBoundingClientRect();
+    const plotW = r.width * (440 / 470);
+    const fx = Math.min(1, Math.max(0, (ev.clientX - r.left) / plotW));
+    const p = pts[Math.round(fx * (pts.length - 1))];
+    const vx = fx * 440;
+    cur.setAttribute('x1', vx); cur.setAttribute('x2', vx); cur.setAttribute('visibility', 'visible');
+    if (!tip) { tip = document.createElement('div'); tip.className = 'tip'; g.append(tip); }
+    tip.style.left = `${Math.min(r.width - 70, Math.max(70, fx * plotW))}px`;
+    tip.innerHTML = `${hhmm(p.t)} · <b>${fmt(p.temp)}°</b> · setpoint ${fmt(p.sp, e.step < 1 ? 1 : 0)}°`;
+  };
+  const leave = () => { cur.setAttribute('visibility', 'hidden'); tip?.remove(); tip = null; };
+  g.addEventListener('pointermove', move);
+  g.addEventListener('pointerdown', move);
+  g.addEventListener('pointerleave', leave);
+  return el;
+}
+
+function render() {
+  document.getElementById('chips').innerHTML = HOURS.map(h => `<button class="${h === hours ? 'on' : ''}" data-h="${h}">${h}h</button>`).join('');
+  const rows = document.getElementById('rows');
+  rows.innerHTML = '';
+  ENT.forEach(e => rows.append(row(e)));
+}
+document.getElementById('chips').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) { hours = +b.dataset.h; render(); } });
+document.getElementById('theme').onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'dark' ? 'light' : 'dark'; };
+render();
+</script>
+</body>
+</html>

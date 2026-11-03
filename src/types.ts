@@ -14,6 +14,7 @@ export interface HomeAssistant {
   callService(domain: string, service: string, data?: Record<string, unknown>): Promise<unknown>;
   formatEntityState?(stateObj: HassEntity, state?: string): string;
   formatEntityAttributeValue?(stateObj: HassEntity, attribute: string, value?: unknown): string;
+  callWS?<T>(msg: Record<string, unknown>): Promise<T>;
 }
 
 export interface EntityConfig {
@@ -23,6 +24,7 @@ export interface EntityConfig {
   current_sensor?: string;
   bar_min?: number;
   bar_max?: number;
+  graph?: boolean;
 }
 
 export interface CardConfig {
@@ -32,6 +34,8 @@ export interface CardConfig {
   show_mode_button?: boolean;
   show_setpoint_buttons?: boolean;
   compact?: boolean;
+  show_graph?: boolean;
+  graph_hours?: number;
 }
 
 export type SetpointKey = 'temperature' | 'target_temp_low' | 'target_temp_high';

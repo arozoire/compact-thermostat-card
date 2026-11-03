@@ -22,11 +22,15 @@ Si capisce lo stato a colpo d'occhio come nella card termostato nativa, ma occup
 - **Pulsante modo**: colore e icona del modo attuale; al tocco apre il menu con gli `hvac_modes` e, se l'entità li
   supporta, i preset. Mentre HA applica il cambio, un anello gira attorno al pulsante.
 - **Barra orizzontale**: pallino pieno = setpoint, pallino cerchiato = temperatura attuale, tratto pieno tra i due
-  quando l'impianto sta lavorando.
+  quando l'impianto sta lavorando. **Il pallino del setpoint si trascina** (mouse o dito) oppure si tocca un punto
+  della barra; durante il trascinamento una bolla mostra il valore.
 - **Oltre il setpoint**: in riscaldamento con temperatura sopra il setpoint (o in raffrescamento sotto), di più di
   mezzo step, il tratto tra i due pallini diventa tratteggiato, il pallino attuale diventa arancione e accanto alla
-  temperatura compare lo scarto (es. `+5,0°`). In `heat_cool` vale quando si esce dall'intervallo minimo–massimo. **Il pallino del setpoint si trascina** (mouse o dito) oppure si tocca un punto della
-  barra; durante il trascinamento una bolla mostra il valore.
+  temperatura compare lo scarto (es. `+5,0°`). In `heat_cool` vale quando si esce dall'intervallo minimo–massimo.
+- **Grafico storico** sotto ogni riga (ultime 24 h di default): linea piena = temperatura, linea tratteggiata a
+  gradini = setpoint (due linee in `heat_cool`), fasce colorate con striscia sul fondo = periodi in cui l'impianto
+  scaldava o raffrescava (da `hvac_action`). Passando il dito o il mouse sul grafico si leggono ora, temperatura e
+  setpoint di quel momento. I dati vengono dalla cronologia di Home Assistant (recorder) e si aggiornano ogni 5 minuti.
 - Entità in `heat_cool` con `target_temp_low` / `target_temp_high`: due pallini (arancione = minimo, blu = massimo).
   Si trascina quello più vicino; con − / + si regola quello selezionato (tocca il valore per sceglierlo).
 - Entità `unavailable` / `unknown`: riga grigia e controlli disabilitati. Da spento il setpoint resta visibile ma bloccato.
@@ -80,7 +84,9 @@ entities:
 | `title` | testo | — | Titolo sopra le righe. |
 | `show_mode_button` | bool | `true` | Mostra il pulsante del modo (con menu modi e preset). |
 | `show_setpoint_buttons` | bool | `true` | Mostra i pulsanti − / + (la barra resta trascinabile). |
-| `compact` | bool | `false` | Nasconde la riga di stato e riduce l'altezza (circa 66 px invece di 92 px per riga). |
+| `compact` | bool | `false` | Nasconde la riga di stato e la legenda del grafico e riduce l'altezza. |
+| `show_graph` | bool | `true` | Mostra il grafico storico sotto ogni riga. |
+| `graph_hours` | numero | `24` | Ore mostrate nel grafico (1–336). |
 
 ### Opzioni per entità
 
@@ -91,6 +97,7 @@ entities:
 | `icon` | icona | icona dell'entità o `mdi:thermostat` | Icona nel badge. |
 | `current_sensor` | `sensor.*` | — | Sensore da usare al posto di `current_temperature`. |
 | `bar_min` / `bar_max` | numero | `min_temp` / `max_temp` | Estremi della barra. Utile quando l'entità ha un intervallo molto ampio (es. 7–35 °C) e si vuole un trascinamento più preciso. Il setpoint resta comunque limitato a `min_temp`–`max_temp`. |
+| `graph` | bool | `true` | `false` toglie il grafico solo da questa riga. |
 
 ## Esempi
 

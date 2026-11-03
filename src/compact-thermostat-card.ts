@@ -10,6 +10,11 @@ import {
   CARD_TYPE,
   CLIMATE_FEATURE_PRESET_MODE,
   DEBOUNCE_MS,
+  DEFAULT_GRAPH_HOURS,
+  GRAPH_BLOCK,
+  GRAPH_HEIGHT,
+  GRAPH_HEIGHT_COMPACT,
+  HISTORY_REFRESH_MS,
   EDITOR_TYPE,
   FALLBACK_LABELS,
   MODE_COLORS,
@@ -31,6 +36,7 @@ import type {
   PendingSetpoint,
   SetpointKey,
 } from './types';
+import { buildSeries, GRAPH_RIGHT, HistoryState, renderGraph } from './graph';
 import './editor';
 
 interface RowModel {
@@ -76,10 +82,17 @@ export class CompactThermostatCard extends LitElement {
   @state() private _menu?: string;
   @state() private _drag?: { entity: string; key: SetpointKey };
   @state() private _sel: Record<string, SetpointKey> = {};
+  @state() private _width = 0;
+  @state() private _hover?: { entity: string; t: number };
 
   private _pending = new Map<string, PendingSetpoint>();
   private _modePending = new Map<string, PendingMode>();
   private _formatters = new Map<string, Intl.NumberFormat>();
+  private _history = new Map<string, HistoryState[]>();
+  private _histKey?: string;
+  private _histAt = 0;
+  private _histLoading = false;
+  private _resize?: ResizeObserver;
 
   static getConfigElement() {
     return document.createElement(EDITOR_TYPE);
@@ -109,7 +122,9 @@ export class CompactThermostatCard extends LitElement {
   private get _height() {
     const c = this._config;
     if (!c) return ROW_HEIGHT;
-    return (c.title ? TITLE_HEIGHT : 0) + c.entities.length * (c.compact ? ROW_HEIGHT_COMPACT : ROW_HEIGHT);
+    const row = c.compact ? ROW_HEIGHT_COMPACT : ROW_HEIGHT;
+    const graphs = c.entities.filter((e) => this._graphOn(e)).length;
+    return (c.title ? TITLE_HEIGHT : 0) + c.entities.length * row + graphs * GRAPH_BLOCK;
   }
 
   getCardSize() {
@@ -129,6 +144,115 @@ export class CompactThermostatCard extends LitElement {
     super.disconnectedCallback();
     document.removeEventListener('click', this._onDocumentClick, true);
     for (const p of this._pending.values()) clearTimeout(p.timer);
+    this._resize?.disconnect();
+    this._resize = undefined;
+  }
+
+  protected override updated() {
+    if (!this._resize) {
+      const rows = this.shadowRoot?.querySelector('.rows');
+      if (rows) {
+        this._resize = new ResizeObserver((entries) => {
+          const w = Math.round(entries[0].contentRect.width);
+          if (w !== this._width) this._width = w;
+        });
+        this._resize.observe(rows);
+      }
+    }
+    if (!this._width) {
+      const w = Math.round(this.shadowRoot?.querySelector('.rows')?.clientWidth ?? 0);
+      if (w) this._width = w;
+    }
+    this._loadHistory();
+  }
+
+  private _graphOn(conf: EntityConfig) {
+    return this._config?.show_graph !== false && conf.graph !== false;
+  }
+
+  private get _hours() {
+    const h = Number(this._config?.graph_hours);
+    return Number.isFinite(h) && h > 0 ? Math.min(h, 24 * 14) : DEFAULT_GRAPH_HOURS;
+  }
+
+  private _loadHistory() {
+    if (!this.hass?.callWS || !this._config || this._histLoading) return;
+    const ids = new Set<string>();
+    for (const e of this._config.entities) {
+      if (!this._graphOn(e)) continue;
+      ids.add(e.entity);
+      if (e.current_sensor) ids.add(e.current_sensor);
+    }
+    if (!ids.size) return;
+    const key = `${[...ids].sort().join(',')}|${this._hours}`;
+    if (key === this._histKey && Date.now() - this._histAt < HISTORY_REFRESH_MS) return;
+    this._histLoading = true;
+    this._histKey = key;
+    const end = new Date();
+    const start = new Date(end.getTime() - this._hours * 3600e3);
+    this.hass
+      .callWS<Record<string, HistoryState[]>>({
+        type: 'history/history_during_period',
+        start_time: start.toISOString(),
+        end_time: end.toISOString(),
+        entity_ids: [...ids],
+        include_start_time_state: true,
+        significant_changes_only: false,
+        minimal_response: false,
+        no_attributes: false,
+      })
+      .then((res) => {
+        this._history = new Map(Object.entries(res ?? {}));
+      })
+      .catch((err) => console.warn(`${CARD_TYPE}: storico non disponibile`, err))
+      .finally(() => {
+        this._histLoading = false;
+        this._histAt = Date.now();
+        this.requestUpdate();
+      });
+  }
+
+  private _onGraphPointer(ev: PointerEvent, id: string) {
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    const plotW = r.width - GRAPH_RIGHT;
+    if (plotW <= 0) return;
+    const f = Math.min(1, Math.max(0, (ev.clientX - r.left) / plotW));
+    const span = this._hours * 3600e3;
+    this._hover = { entity: id, t: Date.now() - span + f * span };
+  }
+
+  private _renderGraph(m: RowModel) {
+    if (!this._graphOn(m.conf)) return nothing;
+    const height = this._config?.compact ? GRAPH_HEIGHT_COMPACT : GRAPH_HEIGHT;
+    let body: unknown;
+    if (!this._histAt || !this._width) {
+      body = html`<div class="graph empty" style="height:${height + 30}px"></div>`;
+    } else {
+      const end = Date.now();
+      const sensorHist = m.conf.current_sensor ? this._history.get(m.conf.current_sensor) : undefined;
+      const series = buildSeries(this._history.get(m.id), sensorHist, end - this._hours * 3600e3, end, {
+        temp: m.current,
+        sp: m.dual ? { lo: m.low, hi: m.high } : { t: m.target },
+        action: m.action,
+        off: m.locked,
+      });
+      body = renderGraph(series, {
+        width: this._width - 24,
+        height,
+        lang: this._lang,
+        digits: m.step < 1 ? 1 : 0,
+        hover: this._hover?.entity === m.id ? this._hover.t : undefined,
+        dualColors: { lo: MODE_COLORS.heat, hi: MODE_COLORS.cool },
+      });
+    }
+    return html`<div
+      class="gwrap"
+      @pointermove=${(ev: PointerEvent) => this._onGraphPointer(ev, m.id)}
+      @pointerdown=${(ev: PointerEvent) => this._onGraphPointer(ev, m.id)}
+      @pointerleave=${() => (this._hover = undefined)}
+    >
+      ${body}
+    </div>`;
   }
 
   private _onDocumentClick = (ev: Event) => {
@@ -469,7 +593,7 @@ export class CompactThermostatCard extends LitElement {
             : nothing}
         </div>
         ${this._renderSetpoint(m)} ${showMode ? this._renderModeButton(m, shownMode, last) : nothing}
-        ${this._renderBar(m)}
+        ${this._renderBar(m)} ${this._renderGraph(m)}
       </div>
     `;
   }
@@ -1042,6 +1166,99 @@ export class CompactThermostatCard extends LitElement {
       white-space: nowrap;
       pointer-events: none;
       z-index: 2;
+    }
+    .gwrap {
+      grid-column: 1 / -1;
+      position: relative;
+      margin-top: 6px;
+      touch-action: pan-y;
+    }
+    .graph svg {
+      display: block;
+      overflow: visible;
+    }
+    .graph.empty {
+      display: grid;
+      place-items: center;
+      min-height: 40px;
+      font-size: 12px;
+      color: var(--secondary-text-color);
+    }
+    .graph .band {
+      opacity: 0.13;
+    }
+    .graph .strip {
+      opacity: 0.9;
+    }
+    .graph .grid {
+      stroke: var(--divider-color);
+      stroke-width: 1;
+    }
+    .graph .sp {
+      fill: none;
+      stroke: var(--mode-color);
+      stroke-width: 1.6;
+      stroke-dasharray: 4 3;
+    }
+    .graph .temp {
+      fill: none;
+      stroke: var(--primary-text-color);
+      stroke-width: 1.8;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+    }
+    .graph .tick {
+      font-size: 10px;
+      fill: var(--secondary-text-color);
+    }
+    .graph .cursor {
+      stroke: var(--secondary-text-color);
+      stroke-width: 1;
+    }
+    .gtip {
+      position: absolute;
+      top: -4px;
+      transform: translate(-50%, -100%);
+      padding: 3px 8px;
+      border-radius: 8px;
+      background: var(--card-background-color, var(--ha-card-background, #fff));
+      border: 1px solid var(--divider-color);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+      font-size: 11.5px;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 3;
+    }
+    .gtip b {
+      font-weight: 500;
+    }
+    .legend {
+      display: flex;
+      gap: 14px;
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--secondary-text-color);
+    }
+    .legend i {
+      display: inline-block;
+      width: 14px;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+    .l-temp {
+      border-top: 2px solid var(--primary-text-color);
+    }
+    .l-sp {
+      border-top: 2px dashed var(--mode-color);
+    }
+    .l-band {
+      height: 8px;
+      border-radius: 2px;
+      background: var(--mode-color);
+      opacity: 0.35;
+    }
+    .compact .legend {
+      display: none;
     }
     .unavailable {
       opacity: 0.5;

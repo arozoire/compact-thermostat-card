@@ -1,6 +1,6 @@
 {
   "name": "compact-thermostat-card",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Compact multi-thermostat card for Home Assistant",
   "type": "module",
   "main": "dist/compact-thermostat-card.js",
