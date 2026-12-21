@@ -11,6 +11,7 @@ export interface HomeAssistant {
   locale?: { language: string };
   language?: string;
   config?: { unit_system?: { temperature?: string } };
+  localize?(key: string, ...args: unknown[]): string;
   callService(domain: string, service: string, data?: Record<string, unknown>): Promise<unknown>;
   formatEntityState?(stateObj: HassEntity, state?: string): string;
   formatEntityAttributeValue?(stateObj: HassEntity, attribute: string, value?: unknown): string;
@@ -42,8 +43,16 @@ export type SetpointKey = 'temperature' | 'target_temp_low' | 'target_temp_high'
 
 export interface PendingSetpoint {
   values: Partial<Record<SetpointKey, number>>;
+  prev?: Partial<Record<SetpointKey, number>>;
   timer?: number;
   sentAt?: number;
+}
+
+export interface UndoState {
+  entity: string;
+  prev: Partial<Record<SetpointKey, number>>;
+  values: Partial<Record<SetpointKey, number>>;
+  timer?: number;
 }
 
 export interface PendingMode {

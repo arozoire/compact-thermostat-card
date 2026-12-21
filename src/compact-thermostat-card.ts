@@ -10,6 +10,8 @@ import {
   CARD_TYPE,
   CLIMATE_FEATURE_PRESET_MODE,
   DEBOUNCE_MS,
+  DRAG_THRESHOLD_PX,
+  UNDO_MS,
   DEFAULT_GRAPH_HOURS,
   GRAPH_BLOCK,
   GRAPH_HEIGHT,
@@ -35,6 +37,7 @@ import type {
   PendingMode,
   PendingSetpoint,
   SetpointKey,
+  UndoState,
 } from './types';
 import { buildSeries, GRAPH_RIGHT, HistoryState, renderGraph } from './graph';
 import './editor';
@@ -84,7 +87,9 @@ export class CompactThermostatCard extends LitElement {
   @state() private _sel: Record<string, SetpointKey> = {};
   @state() private _width = 0;
   @state() private _hover?: { entity: string; t: number };
+  @state() private _undo?: UndoState;
 
+  private _press?: { entity: string; pointerId: number; x: number; y: number };
   private _pending = new Map<string, PendingSetpoint>();
   private _modePending = new Map<string, PendingMode>();
   private _formatters = new Map<string, Intl.NumberFormat>();
@@ -144,6 +149,8 @@ export class CompactThermostatCard extends LitElement {
     super.disconnectedCallback();
     document.removeEventListener('click', this._onDocumentClick, true);
     for (const p of this._pending.values()) clearTimeout(p.timer);
+    clearTimeout(this._undo?.timer);
+    this._undo = undefined;
     this._resize?.disconnect();
     this._resize = undefined;
   }
@@ -428,9 +435,15 @@ export class CompactThermostatCard extends LitElement {
     if (key === 'target_temp_high' && m.low !== undefined) v = Math.max(v, m.low + m.step);
     let p = this._pending.get(m.id);
     if (!p) {
-      p = { values: {} };
+      const a = m.stateObj?.attributes ?? {};
+      p = {
+        values: {},
+        prev: { temperature: num(a.temperature), target_temp_low: num(a.target_temp_low), target_temp_high: num(a.target_temp_high) },
+      };
       this._pending.set(m.id, p);
     }
+    const before = key === 'temperature' ? m.target : key === 'target_temp_low' ? m.low : m.high;
+    if (before !== undefined && !near(before, v)) this._haptic();
     p.values[key] = v;
     if (m.dual) {
       p.values.target_temp_low ??= m.low;
@@ -447,7 +460,7 @@ export class CompactThermostatCard extends LitElement {
     this.requestUpdate();
   }
 
-  private _send(id: string) {
+  private _send(id: string, undoable = true) {
     const p = this._pending.get(id);
     if (!p || !this.hass) return;
     p.timer = undefined;
@@ -456,6 +469,8 @@ export class CompactThermostatCard extends LitElement {
     if (p.values.temperature !== undefined) data.temperature = p.values.temperature;
     if (p.values.target_temp_low !== undefined) data.target_temp_low = p.values.target_temp_low;
     if (p.values.target_temp_high !== undefined) data.target_temp_high = p.values.target_temp_high;
+    if (undoable) this._offerUndo(id, p);
+    else if (this._undo?.entity === id) this._clearUndo();
     this.hass.callService('climate', 'set_temperature', data).catch((err) => {
       console.error(`${CARD_TYPE}: set_temperature fallito`, err);
       this._pending.delete(id);
@@ -468,6 +483,46 @@ export class CompactThermostatCard extends LitElement {
       }
     }, PENDING_TIMEOUT_MS);
     this.requestUpdate();
+  }
+
+  private _haptic() {
+    window.dispatchEvent(new CustomEvent('haptic', { detail: 'selection' }));
+  }
+
+  private _offerUndo(id: string, p: PendingSetpoint) {
+    const keep = this._undo?.entity === id ? this._undo.prev : undefined;
+    const prev: Partial<Record<SetpointKey, number>> = {};
+    for (const k of Object.keys(p.values) as SetpointKey[]) {
+      const v = keep?.[k] ?? p.prev?.[k];
+      if (v !== undefined) prev[k] = v;
+    }
+    const changed = (Object.keys(prev) as SetpointKey[]).some((k) => !near(prev[k], p.values[k]!));
+    clearTimeout(this._undo?.timer);
+    if (!changed || Object.keys(prev).length !== Object.keys(p.values).length) {
+      this._undo = undefined;
+      return;
+    }
+    const undo: UndoState = { entity: id, prev, values: { ...p.values } };
+    undo.timer = window.setTimeout(() => {
+      if (this._undo === undo) this._undo = undefined;
+    }, UNDO_MS);
+    this._undo = undo;
+  }
+
+  private _clearUndo() {
+    clearTimeout(this._undo?.timer);
+    this._undo = undefined;
+  }
+
+  private _doUndo() {
+    const u = this._undo;
+    if (!u) return;
+    this._clearUndo();
+    const old = this._pending.get(u.entity);
+    if (old) clearTimeout(old.timer);
+    this._pending.set(u.entity, { values: { ...u.prev } });
+    this._haptic();
+    this._send(u.entity, false);
   }
 
   private _step(row: RowModel, dir: 1 | -1) {
@@ -488,7 +543,15 @@ export class CompactThermostatCard extends LitElement {
 
   private _onBarDown(ev: PointerEvent, m: RowModel) {
     if (m.locked || !m.hasSetpoint || ev.button > 0) return;
-    ev.preventDefault();
+    if (ev.pointerType === 'mouse') {
+      ev.preventDefault();
+      this._startDrag(ev, m);
+      return;
+    }
+    this._press = { entity: m.id, pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY };
+  }
+
+  private _startDrag(ev: PointerEvent, m: RowModel) {
     const bar = ev.currentTarget as HTMLElement;
     const v = this._valueAt(bar, ev.clientX, m);
     let key: SetpointKey = 'temperature';
@@ -499,19 +562,37 @@ export class CompactThermostatCard extends LitElement {
     const p = this._pending.get(m.id);
     if (p) clearTimeout(p.timer);
     if (p) p.timer = undefined;
-    bar.setPointerCapture(ev.pointerId);
+    try {
+      bar.setPointerCapture(ev.pointerId);
+    } catch {
+      /* pointer già rilasciato */
+    }
     this._drag = { entity: m.id, key };
     this._setValue(m, key, v);
     this.requestUpdate();
   }
 
   private _onBarMove(ev: PointerEvent, m: RowModel) {
+    const press = this._press;
+    if (press?.entity === m.id && press.pointerId === ev.pointerId) {
+      const dx = Math.abs(ev.clientX - press.x);
+      const dy = Math.abs(ev.clientY - press.y);
+      if (dy > DRAG_THRESHOLD_PX && dy >= dx) {
+        this._press = undefined;
+      } else if (dx > DRAG_THRESHOLD_PX && dx > dy) {
+        this._press = undefined;
+        ev.preventDefault();
+        this._startDrag(ev, m);
+      }
+      return;
+    }
     if (this._drag?.entity !== m.id) return;
     this._setValue(this._model(m.conf), this._drag.key, this._valueAt(ev.currentTarget as HTMLElement, ev.clientX, m));
     this.requestUpdate();
   }
 
   private _onBarUp(m: RowModel) {
+    if (this._press?.entity === m.id) this._press = undefined;
     if (this._drag?.entity !== m.id) return;
     this._drag = undefined;
     this._schedule(m.id);
@@ -562,8 +643,25 @@ export class CompactThermostatCard extends LitElement {
       <ha-card class=${classMap({ compact: !!c.compact })}>
         ${c.title ? html`<div class="title">${c.title}</div>` : nothing}
         <div class="rows">${rows.map((m, i) => this._renderRow(m, i === rows.length - 1 && rows.length > 1))}</div>
+        ${this._renderUndo(rows)}
       </ha-card>
     `;
+  }
+
+  private _renderUndo(rows: RowModel[]) {
+    const u = this._undo;
+    const m = u && rows.find((r) => r.id === u.entity);
+    if (!u || !m) return nothing;
+    const digits = m.step < 1 ? 1 : 0;
+    const f = (v?: number) => (v === undefined ? '—' : `${this._fmt(v, digits)}°`);
+    const range = (r: Partial<Record<SetpointKey, number>>) =>
+      r.temperature !== undefined ? f(r.temperature) : `${f(r.target_temp_low)}–${f(r.target_temp_high)}`;
+    const label = this.hass?.localize?.('ui.common.undo') || 'Annulla';
+    return html`<div class="undo" role="status">
+      ${keyed(u.timer, html`<span class="undo-t"></span>`)}
+      <span class="undo-msg">${m.name}: ${range(u.prev)} → <b>${range(u.values)}</b></span>
+      <button @click=${() => this._doUndo()}>${label}</button>
+    </div>`;
   }
 
   private _renderRow(m: RowModel, last: boolean): TemplateResult {
@@ -750,11 +848,71 @@ export class CompactThermostatCard extends LitElement {
       --ctc-warning: var(--warning-color, #ffa600);
     }
     ha-card {
+      position: relative;
       height: 100%;
       overflow: visible;
       display: flex;
       flex-direction: column;
       container-type: inline-size;
+    }
+    .undo {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 8px;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 6px 6px 12px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--primary-text-color);
+      color: var(--card-background-color, var(--ha-card-background, #fff));
+      font-size: 13px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+      animation: undo-in 0.15s ease-out;
+    }
+    .undo-msg {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .undo button {
+      flex: none;
+      border: none;
+      background: color-mix(in srgb, currentColor 14%, transparent);
+      color: inherit;
+      font: inherit;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .undo-t {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 2px;
+      width: 100%;
+      background: currentColor;
+      opacity: 0.4;
+      transform-origin: left;
+      animation: undo-t ${UNDO_MS}ms linear forwards;
+    }
+    @keyframes undo-t {
+      to {
+        transform: scaleX(0);
+      }
+    }
+    @keyframes undo-in {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
     }
     .title {
       height: ${TITLE_HEIGHT}px;
@@ -1064,7 +1222,7 @@ export class CompactThermostatCard extends LitElement {
       flex: 1;
       height: 28px;
       cursor: pointer;
-      touch-action: none;
+      touch-action: pan-y;
       user-select: none;
       outline: none;
     }
