@@ -10,6 +10,7 @@ import {
   CARD_TYPE,
   CLIMATE_FEATURE_PRESET_MODE,
   DEBOUNCE_MS,
+  DRAG_THRESHOLD_PX,
   DEFAULT_GRAPH_HOURS,
   GRAPH_BLOCK,
   GRAPH_HEIGHT,
@@ -85,6 +86,7 @@ export class CompactThermostatCard extends LitElement {
   @state() private _width = 0;
   @state() private _hover?: { entity: string; t: number };
 
+  private _press?: { entity: string; pointerId: number; x: number; y: number };
   private _pending = new Map<string, PendingSetpoint>();
   private _modePending = new Map<string, PendingMode>();
   private _formatters = new Map<string, Intl.NumberFormat>();
@@ -488,7 +490,15 @@ export class CompactThermostatCard extends LitElement {
 
   private _onBarDown(ev: PointerEvent, m: RowModel) {
     if (m.locked || !m.hasSetpoint || ev.button > 0) return;
-    ev.preventDefault();
+    if (ev.pointerType === 'mouse') {
+      ev.preventDefault();
+      this._startDrag(ev, m);
+      return;
+    }
+    this._press = { entity: m.id, pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY };
+  }
+
+  private _startDrag(ev: PointerEvent, m: RowModel) {
     const bar = ev.currentTarget as HTMLElement;
     const v = this._valueAt(bar, ev.clientX, m);
     let key: SetpointKey = 'temperature';
@@ -499,19 +509,37 @@ export class CompactThermostatCard extends LitElement {
     const p = this._pending.get(m.id);
     if (p) clearTimeout(p.timer);
     if (p) p.timer = undefined;
-    bar.setPointerCapture(ev.pointerId);
+    try {
+      bar.setPointerCapture(ev.pointerId);
+    } catch {
+      /* pointer già rilasciato */
+    }
     this._drag = { entity: m.id, key };
     this._setValue(m, key, v);
     this.requestUpdate();
   }
 
   private _onBarMove(ev: PointerEvent, m: RowModel) {
+    const press = this._press;
+    if (press?.entity === m.id && press.pointerId === ev.pointerId) {
+      const dx = Math.abs(ev.clientX - press.x);
+      const dy = Math.abs(ev.clientY - press.y);
+      if (dy > DRAG_THRESHOLD_PX && dy >= dx) {
+        this._press = undefined;
+      } else if (dx > DRAG_THRESHOLD_PX && dx > dy) {
+        this._press = undefined;
+        ev.preventDefault();
+        this._startDrag(ev, m);
+      }
+      return;
+    }
     if (this._drag?.entity !== m.id) return;
     this._setValue(this._model(m.conf), this._drag.key, this._valueAt(ev.currentTarget as HTMLElement, ev.clientX, m));
     this.requestUpdate();
   }
 
   private _onBarUp(m: RowModel) {
+    if (this._press?.entity === m.id) this._press = undefined;
     if (this._drag?.entity !== m.id) return;
     this._drag = undefined;
     this._schedule(m.id);
@@ -1064,7 +1092,7 @@ export class CompactThermostatCard extends LitElement {
       flex: 1;
       height: 28px;
       cursor: pointer;
-      touch-action: none;
+      touch-action: pan-y;
       user-select: none;
       outline: none;
     }
