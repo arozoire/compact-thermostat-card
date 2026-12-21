@@ -22,8 +22,14 @@ Si capisce lo stato a colpo d'occhio come nella card termostato nativa, ma occup
 - **Pulsante modo**: colore e icona del modo attuale; al tocco apre il menu con gli `hvac_modes` e, se l'entità li
   supporta, i preset. Mentre HA applica il cambio, un anello gira attorno al pulsante.
 - **Barra orizzontale**: pallino pieno = setpoint, pallino cerchiato = temperatura attuale, tratto pieno tra i due
-  quando l'impianto sta lavorando. **Il pallino del setpoint si trascina** (mouse o dito) oppure si tocca un punto
-  della barra; durante il trascinamento una bolla mostra il valore.
+  quando l'impianto sta lavorando. **Il setpoint si regola trascinando la barra in orizzontale**; durante il
+  trascinamento una bolla mostra il valore. Con il mouse basta anche un click su un punto della barra.
+  Sul touch un tocco singolo o uno scroll verticale che parte dalla barra **non** cambiano la temperatura:
+  il trascinamento parte solo dopo un movimento orizzontale di qualche pixel, così la pagina si scorre senza rischi.
+- **Vibrazione**: a ogni passo del setpoint (barra o − / +) la card invia l'evento `haptic` di Home Assistant.
+  Vibra nell'app Companion e nei browser che lo supportano, se la vibrazione è attiva nel profilo utente.
+- **Annulla**: dopo l'invio di un nuovo setpoint compare in basso per 5 secondi una barra
+  "Pavimento: 21,0° → 22,0° · ANNULLA". Un tocco su Annulla rimanda subito il valore precedente.
 - **Oltre il setpoint**: in riscaldamento con temperatura sopra il setpoint (o in raffrescamento sotto), di più di
   mezzo step, il tratto tra i due pallini diventa tratteggiato, il pallino attuale diventa arancione e accanto alla
   temperatura compare lo scarto (es. `+5,0°`). In `heat_cool` vale quando si esce dall'intervallo minimo–massimo.
