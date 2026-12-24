@@ -8,9 +8,9 @@ export interface HassEntity {
 
 export interface HomeAssistant {
   states: Record<string, HassEntity>;
-  locale?: { language: string };
+  locale?: { language: string; time_zone?: 'local' | 'server'; time_format?: 'language' | 'system' | 'am_pm' | '24' };
   language?: string;
-  config?: { unit_system?: { temperature?: string } };
+  config?: { unit_system?: { temperature?: string }; time_zone?: string };
   localize?(key: string, ...args: unknown[]): string;
   callService(domain: string, service: string, data?: Record<string, unknown>): Promise<unknown>;
   formatEntityState?(stateObj: HassEntity, state?: string): string;

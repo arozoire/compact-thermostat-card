@@ -37,6 +37,7 @@ Si capisce lo stato a colpo d'occhio come nella card termostato nativa, ma occup
   gradini = setpoint (due linee in `heat_cool`), fasce colorate con striscia sul fondo = periodi in cui l'impianto
   scaldava o raffrescava (da `hvac_action`). Passando il dito o il mouse sul grafico si leggono ora, temperatura e
   setpoint di quel momento. I dati vengono dalla cronologia di Home Assistant (recorder) e si aggiornano ogni 5 minuti.
+  Gli orari seguono il profilo utente di HA: fuso orario (locale o del server) e formato 12/24 h.
 - Entità in `heat_cool` con `target_temp_low` / `target_temp_high`: due pallini (arancione = minimo, blu = massimo).
   Si trascina quello più vicino; con − / + si regola quello selezionato (tocca il valore per sceglierlo).
 - Entità `unavailable` / `unknown`: riga grigia e controlli disabilitati. Da spento il setpoint resta visibile ma bloccato.
