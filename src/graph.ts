@@ -32,6 +32,7 @@ export interface GraphOptions {
   width: number;
   height: number;
   lang: string;
+  time?: { timeZone?: string; hour12?: boolean };
   digits: number;
   hover?: number;
   dualColors: { lo: string; hi: string };
@@ -107,7 +108,10 @@ export function renderGraph(g: GraphSeries, o: GraphOptions): TemplateResult {
   const nf = new Intl.NumberFormat(o.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const spf = new Intl.NumberFormat(o.lang, { minimumFractionDigits: o.digits, maximumFractionDigits: o.digits });
   const multiDay = span > 24 * 3600e3;
-  const tf = new Intl.DateTimeFormat(o.lang, multiDay ? { weekday: 'short', hour: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+  const tf = new Intl.DateTimeFormat(o.lang, {
+    ...(multiDay ? { weekday: 'short', hour: '2-digit' } : { hour: '2-digit', minute: '2-digit' }),
+    ...o.time,
+  });
 
   const values: number[] = [];
   for (const [, v] of g.temp) if (v !== undefined) values.push(v);

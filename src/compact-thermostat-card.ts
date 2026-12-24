@@ -247,6 +247,7 @@ export class CompactThermostatCard extends LitElement {
         width: this._width - 24,
         height,
         lang: this._lang,
+        time: this._timeOptions,
         digits: m.step < 1 ? 1 : 0,
         hover: this._hover?.entity === m.id ? this._hover.t : undefined,
         dualColors: { lo: MODE_COLORS.heat, hi: MODE_COLORS.cool },
@@ -291,6 +292,29 @@ export class CompactThermostatCard extends LitElement {
 
   private get _lang() {
     return this.hass?.locale?.language ?? this.hass?.language ?? 'it';
+  }
+
+  private get _timeOptions() {
+    const loc = this.hass?.locale;
+    const tz = loc?.time_zone === 'server' ? this.hass?.config?.time_zone : undefined;
+    let hour12: boolean | undefined;
+    if (loc?.time_format === 'am_pm') hour12 = true;
+    else if (loc?.time_format === '24') hour12 = false;
+    else if (loc?.time_format === 'system') {
+      const hc = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle;
+      hour12 = hc === 'h11' || hc === 'h12';
+    }
+    const opts: { timeZone?: string; hour12?: boolean } = {};
+    if (tz) {
+      try {
+        new Intl.DateTimeFormat(undefined, { timeZone: tz });
+        opts.timeZone = tz;
+      } catch {
+        /* fuso non valido: resta quello del dispositivo */
+      }
+    }
+    if (hour12 !== undefined) opts.hour12 = hour12;
+    return opts;
   }
 
   private get _unit() {
